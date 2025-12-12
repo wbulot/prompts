@@ -2,22 +2,8 @@
 // Load defaults
 //
 
-if (localStorage.api_key) {
-  api_key = localStorage.api_key
-} else {
-  api_key = ""
-  //FOR EXPORT: localStorage.setItem('api_key',api_key)
-}
-
-// user decrypt
-//if (localStorage.api_key=="") { (async () => { api_key = await decryptData("") })() }
-
-if (localStorage.api_base) {
-  api_base = localStorage.api_base
-} else {
-  api_base = "https://api.openai.com/v1/chat/completions"
-  //FOR EXPORT: localStorage.setItem('api_base',api_base)
-}
+// Remove legacy global API key/base loading.
+// Provider is determined at runtime based on the selected template.
 
 var bodyText = "";
 var selectedText = "";
@@ -39,6 +25,8 @@ var passThrough = "";
 var bubble = 0;
 var calls = 0;
 var overflow = 0;
+
+var current_provider = null; // Store the active provider instance
 
 popup_CSS = `* {
   box-sizing: border-box;
@@ -177,8 +165,8 @@ document.addEventListener('DOMContentLoaded', function () {
     saveAPICred();
   });
 
-  document.getElementById("api_base").addEventListener("keydown", saveOnEnter);
-  document.getElementById("api_key").addEventListener("keydown", saveOnEnter);
+  //document.getElementById("api_base").addEventListener("keydown", saveOnEnter);
+  //document.getElementById("api_key").addEventListener("keydown", saveOnEnter);
 
   var mySettings = document.getElementById('config');
   mySettings.addEventListener('click', function() {
@@ -334,6 +322,42 @@ function choose_prompt(choice) {
     json_mode = templates[choice]["json_mode"];
     output_to = templates[choice]["output_to"];
     behavior = templates[choice]["behavior"];
+    
+    // Setup Provider
+    // Updated Logic for Presets
+    const providerId = templates[choice]["provider"] || "openai";
+    const providerKeys = JSON.parse(localStorage.getItem('provider_keys') || '{}');
+    const apiKey = providerKeys[providerId];
+    
+    // Get preset config
+    let providerConfig = null;
+    if (typeof PROVIDER_PRESETS !== 'undefined' && PROVIDER_PRESETS[providerId]) {
+        providerConfig = { ...PROVIDER_PRESETS[providerId] }; // Clone
+        providerConfig.api_key = apiKey; // Inject key
+    } else {
+        // Handle case where provider might not be in presets (e.g. old data or future update)
+        // Fallback to openai if possible? Or null.
+        console.error("Unknown provider ID: " + providerId);
+    }
+
+    if (providerConfig && output_type === 1) { // Only set up provider if needed (output_type 1 is LLM)
+        if (!providerConfig.api_key) {
+             // If key is missing, we can't create the provider
+             // We'll alert the user in the execution flow or right here.
+             // Alerting here stops the flow.
+             alert(`Missing API Key for ${providerConfig.name}. Please configure it in Templates & Settings.`);
+             return; 
+        }
+        
+        try {
+            current_provider = ProviderFactory.create(providerConfig.type, providerConfig);
+        } catch (e) {
+            console.error("Failed to create provider:", e);
+            alert("Error configuring LLM provider: " + e.message);
+            return;
+        }
+    }
+
 
     llm_prompt = template
 
@@ -570,7 +594,7 @@ function build_prompt() {
 
     if (output_type==1) {
       console.log("Mode: Calling LLM")
-      openai_call(llm_prompt)
+      call_llm(llm_prompt)
     } else {
       console.log("Mode: Prompt only")
       after_build(llm_prompt)
@@ -602,11 +626,9 @@ function submit_text() {
 }
 
 function saveAPICred() {
-  localStorage.setItem("api_base",document.getElementById('api_base').value)
-  localStorage.setItem("api_key",document.getElementById('api_key').value)
-  document.getElementById('credentials').style.display='none';
-  document.getElementById('output_window').innerHTML += "<div class='msg_text'>credentials saved</div>";
-  insert_restart();
+    // This function is less relevant now as we use the Options page for provider management
+    alert("Please use the Templates & Settings page to manage providers.");
+    window.open("options.html", 'options').focus();
 }
 
 function saveOnEnter(event) {
@@ -638,7 +660,7 @@ function submit_chat_text() {
     document.getElementById('output_window').innerHTML += "<div class='text_wrap' id='text_"+bubble+"'><div class='input_text'>"+answer+"</div></div>";
     scroll2Q("text_"+bubble);
     document.getElementById('chat_user_input').value = "";
-    openai_call(answer)  
+    call_llm(answer)  
   } else {
     alert("You cannot leave this input blank.");
     document.getElementById('user_input').focus();
@@ -659,102 +681,58 @@ function submit_continue() {
   calls=0;
   document.getElementById('continue_gen').style.display='none';
   document.getElementById('thinking_box').style.display='block';
-  openai_call("You got cutoff. Pickup where you left off and continue.")  
+  call_llm("You got cutoff. Pickup where you left off and continue.")  
 }
 
-async function openai_call(prompt_text) {
-
-  var xhr = new XMLHttpRequest();
-  xhr.open("POST", api_base);
-
-  xhr.setRequestHeader("Content-Type", "application/json");
-  xhr.setRequestHeader("Authorization", "Bearer "+api_key);
-
-  xhr.onreadystatechange = function () {
-     if (xhr.readyState === 4) {
-      try {
-        console.log(xhr.responseText);
-        LLM_text = JSON.parse(xhr.responseText)["choices"][0]["message"]["content"];
-        llm_messages.push({"role": "assistant", "content": LLM_text})
-        after_build(LLM_text, JSON.parse(xhr.responseText)["choices"][0]["finish_reason"]);
-      } catch (error) {
-        llm_messages.pop();
-        try {
-          if (JSON.parse(xhr.responseText)["error"]["code"]=="context_length_exceeded") {
-            est_token_limit = [...JSON.parse(xhr.responseText)["error"]["message"].matchAll(/\d+/g)]
-            keep_n = Math.floor((est_token_limit[0] - max_tokens)/2);
-            if (llm_messages.length==0) {
-              console.log("ERROR: The prompt and its expected reply exceeds the token limit for this model.");
-              LLM_text = "ERROR: The prompt and its expected reply exceeds the token limit for this model."
-              output_to=0;
-              behavior="stop"
-              after_build(LLM_text)
-
-            } else {
-              console.log("ERROR: Over the course of this chat, you have reached the token limit for this model.");
-              LLM_text = "ERROR: Over the course of this chat, you have reached the token limit for this model."
-              output_to=0;
-              behavior="stop"
-              after_build(LLM_text)
-
-            }
-          } else if ((output_type==1) & (json_mode==1) & (JSON.parse(xhr.responseText)["error"]["message"].includes("response_format"))) {
-            console.log("Removing json flag, trying again...")
-            json_mode = 2;
-            openai_call(prompt_text);
-          } else {
-            LLM_text = `There was an ERROR calling the LLM. Make sure you are using a valid endpoint, API Key, and model. You can edit these after clicking the "Templates & Settings" button below.`
-            output_to=0;
-            behavior="stop"
-            //LLM_text += "\n"+error            
-            after_build(LLM_text);
-            //FOR EXPORT: document.getElementById('restartButton').style.display='none';
-            //FOR EXPORT: document.getElementById('credentials').style.display='block';
-            //FOR EXPORT: document.getElementById('api_base').value = localStorage.api_base || "https://api.openai.com/v1/chat/completions";
-            //FOR EXPORT: document.getElementById('api_key').value = localStorage.api_key || "";
-            //FOR EXPORT: document.getElementById('api_key').focus();
-          }            
-        } catch (error) {
-          LLM_text = `There was an ERROR calling the LLM. Make sure you are using a valid endpoint, API Key, and model. You can edit these after clicking the "Templates & Settings" button below.`
-          output_to=0;
-          behavior="stop"
-          //LLM_text += "\n"+error            
-          after_build(LLM_text)
-          //FOR EXPORT: document.getElementById('restartButton').style.display='none';
-          //FOR EXPORT: document.getElementById('credentials').style.display='block';
-          //FOR EXPORT: document.getElementById('api_base').value = localStorage.api_base || "https://api.openai.com/v1/chat/completions";
-          //FOR EXPORT: document.getElementById('api_key').value = localStorage.api_key || "";
-          //FOR EXPORT: document.getElementById('api_key').focus();
-      }
-      }
-    }};
+async function call_llm(prompt_text) {
+    
+    if (!current_provider) {
+        alert("No LLM Provider configured! Please go to Templates & Settings to add a provider.");
+        after_build("Error: No provider configured.");
+        return;
+    }
 
     if (behavior!="chat") { 
       llm_messages = []  
     }
 
     llm_messages.push({"role": "user", "content": prompt_text})
-    var data = {
-              "model": model, 
-              "messages": llm_messages,
-              "temperature": temperature,
-              "max_tokens": max_tokens
-            };
-
-  if (json_mode==1) {
-    console.log("Attempting JSON mode");
-    data["response_format"]={ "type": "json_object" }  
-  }
-
-  console.log(data);
-
-  return xhr.send(JSON.stringify(data));    
-  
+    
+    try {
+        const responseText = await current_provider.chat(model, llm_messages, {
+            temperature: temperature,
+            max_tokens: max_tokens,
+            json_mode: json_mode
+        });
+        
+        // Add to history
+        llm_messages.push({"role": "assistant", "content": responseText});
+        
+        // Handle success
+        after_build(responseText, "stop"); // Default to stop, logic for 'length' etc would need provider specific implementation
+        
+    } catch (error) {
+        console.error("LLM Error", error);
+        
+        // Try to handle context length error if message is specific (this is brittle across providers)
+        if (error.message && error.message.includes("context_length_exceeded")) {
+             // ... existing logic simplified ...
+             LLM_text = "ERROR: Context length exceeded.";
+             output_to=0;
+             behavior="stop";
+             after_build(LLM_text);
+        } else {
+             LLM_text = `There was an ERROR calling the LLM: ${error.message}`;
+             output_to=0;
+             behavior="stop";
+             after_build(LLM_text);
+        }
+    }
 }
 
 
 function accountForHTML(str) {
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(str).replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
 }
 
 function insert_restart(){

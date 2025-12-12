@@ -4,6 +4,7 @@
     <meta charset="UTF-8"> 
     <title>Prompt Templates &amp; Settings</title>
     <link rel="stylesheet" href="css/options.css?v=0.2.1" />
+    <script src="js/api_manager.js?v=0.2.1"></script>
     <script src="js/functions.js?v=0.2.1"></script>
     <script src="js/options.js?v=0.2.1"></script>
   </head>
@@ -31,16 +32,11 @@
     </ul>
     Note: you can use the template feature without engaging an <a href="https://en.wikipedia.org/wiki/Large_language_model" target="_blank">LLM</a> to produce simple fill-in-the blank output (i.e., traditional form letters). <a href="https://github.com/SuffolkLITLab/prompts/tree/main#generic-form-letter-no-llm" target="_projectPage" class="example">sample</a>
 
-    <h3>OpenAI-Compatible API Integration</h3>
-    <p>To <i>run</i> your interactions, you'll need to point to the <a href="https://en.wikipedia.org/wiki/API" target="_blank">API</a> for a <a href="https://en.wikipedia.org/wiki/Large_language_model" target="_blank">Large Language Model</a> (LLM). See e.g., <a href="https://github.com/SuffolkLITLab/prompts/tree/main#using-openai-with-lit-prompts" target="_blank">Using OpenAI with LIT Prompts</a>. If we run into an error when using the API info below, this extension will suggest that you check these credentials. You can use an OpenAI endpoint/base (i.e., <code>https://api.openai.com/v1/chat/completions</code>) along with an <a href="https://platform.openai.com/api-keys" target="_blank">OpenAI API key</a>, <i><b>OR you can use ANY endpoint that makes use of the same format!</b></i> For example, you could download something like <a href="https://lmstudio.ai/" target="_blank">LM Studio</a>, spin up a local LLM, and point this extension at <code>localhost</code> (keeping your data on your computer). See e.g., <a href="https://github.com/SuffolkLITLab/prompts/tree/main#using-lm-studio-with-lit-prompts" target="_blank">Using LM Studio with LIT Prompts</a>. Alternatively, you could use a tool like <a href="https://docs.vllm.ai/en/latest/index.html" target="_blank">vLLM</a> to spin up an OpenAI-compatible API server and point at that</a>. <i>If you use an API that lives somewhere other than on your computer (i.e., anything but <code>localhost</code>), you are sharing the contents of your prompts with the outside world. Check your API provider's privacy policy to see what they do with it.</i>
-    </p>
-    <p>
-      <span class="creds">API Base: <input id="api_base" style="width:300px"></span>
-      <span class="creds">API Key: <input id="api_key" style="width:400px"></span>
-    </p>
-    <p>
-      Model selection is done on a prompt-by-prompt basis. <span style="background: #ffef94;"><b>Keep in mind, sometimes API providers retire older models. So, if you have a prompt that stops working and the above credentials look good, you should check the model.</b> See e.g., <a href="https://platform.openai.com/docs/models" target="_blank">OpenAI's models</a>.</span>
-    </p>
+    <h3>Providers</h3>
+    <p>To <i>run</i> your interactions, you'll need to configure the API keys for the providers you want to use.</p>
+    
+    <div id="provider_list"></div>
+    <button id="save_providers">Save API Keys</button>
 
     <h3>Export to HTML</h3>
     <p>

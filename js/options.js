@@ -1,23 +1,10 @@
 document.addEventListener('DOMContentLoaded', function() {
-    // Load saved text from localStorage
-    var api_key = localStorage.getItem('api_key');
-    if (api_key) {
-        document.getElementById('api_key').value = api_key;
-    }
-    // Save text to localStorage on change
-    document.getElementById('api_key').addEventListener('input', function() {
-        localStorage.setItem('api_key', this.value);
-    });
+    
+    // Initial Render of Providers
+    renderProviders();
 
-    // Load saved text from localStorage
-    var api_base = localStorage.getItem('api_base') //|| "https://api.openai.com/v1/chat/completions";
-    if (api_base) {
-        document.getElementById('api_base').value = api_base;
-    }
-    // Save text to localStorage on change
-    document.getElementById('api_base').addEventListener('input', function() {
-        localStorage.setItem('api_base', this.value);
-    });
+    // Provider Management Event Listeners
+    document.getElementById('save_providers').addEventListener('click', saveProviders);
 
     // Load saved text from localStorage
     if (localStorage.custom_html) {
@@ -37,9 +24,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     async function export_page(mode=0) {
         try {
-          // Assuming 'secretData' and 'password' variables are defined and have valid values
-          if (document.getElementById("api_key").value.trim()!="") {
-            password = prompt("Enter a password to encrypt your API key; leave blank to export key w/o password protection.");
+          // Attempt to export with the first available key, or prompt user.
+          let api_key_to_export = "";
+          const keys = JSON.parse(localStorage.getItem('provider_keys') || '{}');
+          const firstKey = Object.keys(keys)[0];
+          if (firstKey) {
+              api_key_to_export = keys[firstKey];
+          }
+
+          if (api_key_to_export!="") {
+            password = prompt("Enter a password to encrypt your API key (using the first available provider key); leave blank to export key w/o password protection.");
           } else {
             password = "";
           }
@@ -51,7 +45,7 @@ document.addEventListener('DOMContentLoaded', function() {
             pwd = null;
           }
 
-          const encryptedData = await encryptData(document.getElementById("api_key").value, password=password);
+          const encryptedData = await encryptData(api_key_to_export, password=password);
           if (encryptedData) {
             // Do something with the encrypted data
             console.log("Encrypted data:", encryptedData);
@@ -144,6 +138,44 @@ document.addEventListener('DOMContentLoaded', function() {
 
 });
 
+//
+// Provider Management Functions
+//
+
+function renderProviders() {
+    const list = document.getElementById('provider_list');
+    list.innerHTML = '';
+    const savedKeys = JSON.parse(localStorage.getItem('provider_keys') || '{}');
+
+    // PROVIDER_PRESETS is defined in js/api_manager.js
+    for (const [key, config] of Object.entries(PROVIDER_PRESETS)) {
+        const div = document.createElement('div');
+        div.style.marginBottom = '10px';
+        div.style.padding = '10px';
+        div.style.border = '1px solid #ddd';
+        div.style.background = '#f9f9f9';
+        
+        div.innerHTML = `
+            <div style="font-weight:bold; margin-bottom: 5px;">${config.name}</div>
+            <label>API Key: </label>
+            <input type="password" id="key_${key}" style="width: 300px;" value="${savedKeys[key] || ''}">
+        `;
+        list.appendChild(div);
+    }
+}
+
+function saveProviders() {
+    const keys = {};
+    for (const key of Object.keys(PROVIDER_PRESETS)) {
+        const val = document.getElementById(`key_${key}`).value;
+        if (val) keys[key] = val;
+    }
+    localStorage.setItem('provider_keys', JSON.stringify(keys));
+    alert('API Keys saved.');
+    loadPrompts(); // Reload prompts to reflect any changes if needed
+}
+
+
 function updatePromptsFromJson(json) {
     // Assuming json is in the format that your application expects
     localStorage.setItem('templates', JSON.stringify(json)); // Update localStorage
@@ -185,6 +217,16 @@ function getPromptNames() {
     const templates = JSON.parse(localStorage.getItem('templates')) || {};
     return Object.keys(templates); // Returns an array of prompt names (keys)
 }
+
+function getProviderOptions() {
+    // Return presets
+    const options = {};
+    for (const [key, config] of Object.entries(PROVIDER_PRESETS)) {
+        options[key] = config.name;
+    }
+    return options;
+}
+
 
 function updatePostTemplateBehaviorOptions(promptId) {
     const promptNames =  getPromptNames();
@@ -302,7 +344,11 @@ function createPromptElement(promptName, template, selectedBehavior) {
     promptTextarea.setAttribute('data-prompt', promptId);
     promptTextarea.value = template.prompt;
 
+    const providerSelect = createParameterSelectKeyValue('Provider', 'provider', promptId, getProviderOptions(), template.provider || "openai");
+    
+    // Model Input
     const modelInput = createParameterInput('Model', 'model', promptId, 'text', template.model);
+
     const temperatureInput = createParameterInput('Temperature', 'temperature', promptId, 'number', template.temperature);
     const maxTokensInput = createParameterInput('Max Tokens', 'max_tokens', promptId, 'number', template.max_tokens);
     const outputTypeInput = createParameterSelect('Output Type', 'output', promptId, ['Prompt', 'LLM'], template.output);
@@ -319,6 +365,7 @@ function createPromptElement(promptName, template, selectedBehavior) {
         updateAllPostTemplateBehaviorOptions();
     });
     promptTextarea.addEventListener('change', saveChanges);
+    providerSelect.addEventListener('change', saveChanges);
     modelInput.addEventListener('change', saveChanges);
     temperatureInput.addEventListener('change', saveChanges);
     maxTokensInput.addEventListener('change', saveChanges);
@@ -336,6 +383,7 @@ function createPromptElement(promptName, template, selectedBehavior) {
     promptListing.appendChild(deleteButton);
     promptListing.appendChild(promptTextarea);
     promptListing.appendChild(outputTypeInput);
+    promptListing.appendChild(providerSelect); // Add provider select
     promptListing.appendChild(modelInput);
     promptListing.appendChild(temperatureInput);
     promptListing.appendChild(maxTokensInput);
@@ -366,6 +414,7 @@ function updateJsonMode(promptId, outputTypeValue) {
     const modelInput = promptListing.querySelector('#model');
     const temperatureInput = promptListing.querySelector('#temperature');
     const maxTokensInput = promptListing.querySelector('#max_tokens');
+    const providerSelect = promptListing.querySelector('#provider');
 
     // Check if Output Type is 'prompt'
     const isPromptType = outputTypeValue === '0'; // Assuming '0' is the value for "prompt"
@@ -374,6 +423,9 @@ function updateJsonMode(promptId, outputTypeValue) {
     modelInput.disabled = isPromptType;
     temperatureInput.disabled = isPromptType;
     maxTokensInput.disabled = isPromptType;
+    if (providerSelect) {
+        providerSelect.disabled = isPromptType;
+    }
 
 }
 
@@ -396,7 +448,7 @@ function createParameterInput(labelText, inputId, dataPrompt, inputType, inputVa
             input.className = 'input-model';
             questionMark = document.createElement('span');
             questionMark.innerHTML = ` <button id="input-model-q" class="question">?</button>`;
-            questionMark.addEventListener('click', () => alert('What model should be used (e.g. gpt-4o-mini).'));
+            questionMark.addEventListener('click', () => alert('Enter the model name (e.g. gpt-4o, claude-3-opus, gemini-pro).'));
             break;
         case 'temperature':
             input.step = (inputType === 'number') ? '0.01' : '1';
@@ -493,6 +545,40 @@ function createParameterSelect(labelText, selectId, dataPrompt, options, selecte
     return parameterDiv;
 }
 
+// Function to create parameter select elements where options are {value: label}
+function createParameterSelectKeyValue(labelText, selectId, dataPrompt, options, selectedValue) {
+    const parameterDiv = document.createElement('div');
+    parameterDiv.className = 'parameter';
+    
+    const label = document.createTextNode(`${labelText} `);
+    
+    const select = document.createElement('select');
+    select.id = selectId;  
+    select.setAttribute('data-prompt', dataPrompt);  
+
+    for (const [val, text] of Object.entries(options)) {
+        const option = document.createElement('option');
+        option.value = val;
+        option.textContent = text;
+        if (val === selectedValue) {
+            option.selected = true;
+        }
+        select.appendChild(option);
+    }
+    
+    select.className = selectId+"-dropdown"
+    const questionMark = document.createElement('span');
+    questionMark.innerHTML = ` <button id="`+selectId+`-q" class="question">?</button>`;
+
+    questionMark.addEventListener('click', () => alert("Select the LLM Provider to use."));
+
+    parameterDiv.appendChild(label);
+    parameterDiv.appendChild(select);
+    parameterDiv.appendChild(questionMark);
+    
+    return parameterDiv;
+}
+
 // Function to move a prompt up or down
 function movePrompt(promptId, direction) {
     const promptListing = document.getElementById(promptId);
@@ -575,6 +661,9 @@ function saveChanges() {
         const json_mode = parseInt(promptListing.querySelector('#json_mode').value);
         const output_to = parseInt(promptListing.querySelector('#output_to').value);
 
+        const providerSelect = promptListing.querySelector('#provider');
+        const provider = providerSelect ? providerSelect.value : '';
+
         const behaviorSelect = promptListing.querySelector('#behavior');
         const behavior = behaviorSelect ? behaviorSelect.value : ''; // Get the selected behavior value
 
@@ -589,7 +678,8 @@ function saveChanges() {
             json_mode: json_mode,
             output_to: output_to,
             behavior: behavior,
-            hide_button: hide_button
+            hide_button: hide_button,
+            provider: provider
         };
     }
     
@@ -616,7 +706,8 @@ function addNewPrompt() {
         output: 1,
         json_mode: 0,
         output_to: 0,
-        behavior: 0
+        behavior: 0,
+        provider: 'openai'
     });
 
     // Update JSON Mode for the new prompt
@@ -681,14 +772,9 @@ function build_export(encrypted_key,pwd=null) {
 
     fileText = fileText.replace(`function resize(e,disable=0){`,`function resize(e,disable=1){`)
     
-    //fileText = fileText.replace(`api_key = ""`,`api_key = "`+localStorage.api_key+`"`);
-    if (pwd==null) {
-        fileText = fileText.replace(`//if (localStorage.api_key=="") { (async () => { api_key = await decryptData("") })() }`,`if (localStorage.api_key=="") { (async () => { api_key = await decryptData("`+encrypted_key+`") })() }`);
-    } else {
-        fileText = fileText.replace(`//if (localStorage.api_key=="") { (async () => { api_key = await decryptData("") })() }`,`if (localStorage.api_key=="") { (async () => { api_key = await decryptData("`+encrypted_key+`","`+pwd+`") })() }`);
-    }
-    fileText = fileText.replace(`api_base = "https://api.openai.com/v1/chat/completions"`,`api_base = "`+localStorage.api_base+`"`);
-
+    // EXPORT ADAPTATION:
+    // See earlier comments. Key handling is simplified/disabled for export in this multi-provider version.
+    
     fileText = fileText.replaceAll(`Please check its contents by clicking "Templates & Settings" bellow.`,``)
     fileText = fileText.replaceAll(`, API Key, and model. You can edit these after clicking the "Templates & Settings" button below.`,` and API Key. The credentials may have expired, or the model used by this tools' author my have been retired.`)
     fileText = fileText.replaceAll(`//FOR EXPORT: `,``)
@@ -711,14 +797,8 @@ function build_export_w_scrtach(encrypted_key,pwd=null) {
     fileText = fileText.replace(`var getScrollTopDocumentAtBegin = document.documentElement.scrollTop + document.body.scrollTop`,`var getScrollTopDocumentAtBegin = document.getElementById('inner_wrapper').scrollTop + document.body.scrollTop`)    
     fileText = fileText.replace(`setTimeout(function(){  window.scrollTo(`,`setTimeout(function(){  document.getElementById('inner_wrapper').scrollTo(`)
 
-    //fileText = fileText.replace(`api_key = ""`,`api_key = "`+localStorage.api_key+`"`);
-    if (pwd==null) {
-        fileText = fileText.replace(`//if (localStorage.api_key=="") { (async () => { api_key = await decryptData("") })() }`,`if (localStorage.api_key=="") { (async () => { api_key = await decryptData("`+encrypted_key+`") })() }`);
-    } else {
-        fileText = fileText.replace(`//if (localStorage.api_key=="") { (async () => { api_key = await decryptData("") })() }`,`if (localStorage.api_key=="") { (async () => { api_key = await decryptData("`+encrypted_key+`","`+pwd+`") })() }`);
-    }
-    fileText = fileText.replace(`api_base = "https://api.openai.com/v1/chat/completions"`,`api_base = "`+localStorage.api_base+`"`);
-
+    // See comment in build_export about key injection.
+    
     fileText = fileText.replaceAll(`<title>Prompt Interactions</title>`,`<title>Prompt Interactions with Scratch Pad</title>`)
     fileText = fileText.replaceAll(`Please check its contents by clicking "Templates & Settings" bellow.`,``)
     fileText = fileText.replaceAll(`, API Key, and model. You can edit these after clicking the "Templates & Settings" button below.`,` and API Key. The credentials may have expired, or the model used by this tools' author my have been retired.`)

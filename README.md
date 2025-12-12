@@ -1,4 +1,13 @@
-# LIT Prompts
+# LIT Prompts (Forked)
+
+**This is a fork of the original LIT Prompts extension.**
+Repository: [https://github.com/wbulot/prompts](https://github.com/wbulot/prompts)
+
+**Key Modifications in this version:**
+- **Multi-Provider Support:** Added support for **Google Gemini** and **Anthropic (Claude)** in addition to OpenAI-compatible APIs.
+- **API Manager:** Implemented a new `api_manager.js` to handle different provider interfaces seamlessly.
+
+---
 
 _**Install the extension [for Firefox](https://addons.mozilla.org/en-US/firefox/addon/lit-prompts/) or [for Chrome](https://chromewebstore.google.com/detail/lit-prompts/hfeojjmldhebkeknfapoghcohkhffcmp).**_
 
