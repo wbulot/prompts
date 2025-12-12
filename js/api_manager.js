@@ -63,7 +63,7 @@ class OpenAIProvider extends LLMProvider {
             model: model,
             messages: messages,
             temperature: options.temperature,
-            max_tokens: options.max_tokens
+            max_completion_tokens: options.max_tokens
         };
 
         if (options.json_mode) {
